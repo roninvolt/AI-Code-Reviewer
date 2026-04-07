@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Code Reviewer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Berkeley+Mono&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0d0f11;
+    --surface: #13161a;
+    --surface2: #1a1e23;
+    --border: #232830;
+    --border2: #2e3540;
+    --text: #c9d1d9;
+    --muted: #6e7681;
+    --accent: #58a6ff;
+    --green: #3fb950;
+    --yellow: #d29922;
+    --red: #f85149;
+    --purple: #bc8cff;
+    --mono: 'Berkeley Mono', monospace;
+    --sans: 'DM Sans', sans-serif;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.6;
+    min-height: 100vh;
+  }
+
+  /* Layout */
+  .shell { display: grid; grid-template-columns: 260px 1fr; min-height: 100vh; }
+
+  /* Sidebar */
+  .sidebar {
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    overflow-y: auto;
+  }
+
+  .logo {
+    padding: 20px 20px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .logo-icon {
+    width: 28px; height: 28px;
+    background: var(--accent);
+    border-radius: 6px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 14px;
+    flex-shrink: 0;
+  }
+
+  .logo-text {
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--text);
+    letter-spacing: -0.3px;
+  }
+
+  .logo-text span { color: var(--muted); }
+
+  .stats-strip {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .stat-cell {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+  }
+
+  .stat-num {
+    font-family: var(--mono);
+    font-size: 22px;
+    font-weight: 400;
+    line-height: 1;
+    margin-bottom: 2px;
+  }
+
+  .stat-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+
+  .stat-num.green { color: var(--green); }
+  .stat-num.yellow { color: var(--yellow); }
+  .stat-num.red { color: var(--red); }
+  .stat-num.blue { color: var(--accent); }
+
+  .sidebar-section-label {
+    padding: 14px 20px 6px;
+    font-size: 10px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    font-weight: 500;
+  }
+
+  .review-list { flex: 1; overflow-y: auto; padding: 0 8px 8px; }
+
+  .review-item {
+    padding: 10px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    border: 1px solid transparent;
+    margin-bottom: 2px;
+    transition: background 0.1s, border-color 0.1s;
+  }
+
+  .review-item:hover { background: var(--surface2); }
+  .review-item.active { background: var(--surface2); border-color: var(--border2); }
+
+  .review-item-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 3px;
+  }
+
+  .pr-ref {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--accent);
+    white-space: nowrap;
+  }
+
+  .verdict-badge {
+    font-size: 10px;
+    font-family: var(--mono);
+    padding: 2px 6px;
+    border-radius: 4px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .verdict-badge.APPROVE { background: #1a3326; color: var(--green); }
+  .verdict-badge.REQUEST_CHANGES { background: #2d1b1b; color: var(--red); }
+  .verdict-badge.COMMENT { background: #1e2430; color: var(--accent); }
+  .verdict-badge.ERROR { background: #2d1b1b; color: var(--red); }
+
+  .review-item-title {
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .review-item-time {
+    font-size: 10px;
+    color: #444c56;
+    margin-top: 2px;
+    font-family: var(--mono);
+  }
+
+  /* Main */
+  .main { overflow-y: auto; }
+
+  .empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    min-height: 80vh;
+    text-align: center;
+    gap: 12px;
+  }
+
+  .empty-icon {
+    font-size: 48px;
+    opacity: 0.3;
+  }
+
+  .empty-title { font-size: 18px; color: var(--muted); font-weight: 300; }
+  .empty-sub { font-size: 13px; color: #444c56; font-family: var(--mono); }
+
+  /* Detail panel */
+  .detail { padding: 28px 32px; max-width: 900px; }
+
+  .detail-header { margin-bottom: 24px; }
+
+  .detail-meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+
+  .detail-pr-num {
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--accent);
+  }
+
+  .detail-repo {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .detail-author {
+    font-size: 12px;
+    color: var(--muted);
+    margin-left: auto;
+  }
+
+  .detail-title {
+    font-size: 20px;
+    font-weight: 400;
+    color: var(--text);
+    line-height: 1.3;
+    margin-bottom: 14px;
+  }
+
+  .detail-summary {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    border-radius: 0 8px 8px 0;
+    padding: 14px 16px;
+    font-size: 13px;
+    color: var(--text);
+    line-height: 1.6;
+    margin-bottom: 24px;
+  }
+
+  /* Comment counts */
+  .counts-row {
+    display: flex;
+    gap: 12px;
+    margin-bottom: 24px;
+    flex-wrap: wrap;
+  }
+
+  .count-chip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 5px 12px;
+    font-size: 12px;
+    font-family: var(--mono);
+  }
+
+  .dot { width: 8px; height: 8px; border-radius: 50%; }
+  .dot.red { background: var(--red); }
+  .dot.yellow { background: var(--yellow); }
+  .dot.blue { background: var(--accent); }
+
+  /* Comments */
+  .section-title {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--muted);
+    font-weight: 500;
+    margin-bottom: 12px;
+  }
+
+  .comment-list { display: flex; flex-direction: column; gap: 8px; }
+
+  .comment-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+
+  .comment-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px;
+    background: var(--surface2);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .sev-pill {
+    font-family: var(--mono);
+    font-size: 10px;
+    padding: 2px 7px;
+    border-radius: 4px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+
+  .sev-pill.error { background: #2d1b1b; color: var(--red); }
+  .sev-pill.warning { background: #2a2010; color: var(--yellow); }
+  .sev-pill.nit { background: #1a2030; color: var(--accent); }
+
+  .comment-file {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .comment-line {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: #444c56;
+    margin-left: auto;
+  }
+
+  .comment-body {
+    padding: 12px 14px;
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--text);
+  }
+
+  /* Error banner */
+  .error-banner {
+    background: #1a0a0a;
+    border: 1px solid #3d1212;
+    border-radius: 8px;
+    padding: 14px 16px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--red);
+    margin-bottom: 20px;
+  }
+
+  /* Loading */
+  .spinner {
+    display: inline-block;
+    width: 16px; height: 16px;
+    border: 2px solid var(--border2);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.6s linear infinite;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .loading-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--muted);
+    font-size: 13px;
+    padding: 40px;
+    justify-content: center;
+  }
+
+  /* External link */
+  .link-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    font-family: var(--mono);
+    color: var(--accent);
+    text-decoration: none;
+    border: 1px solid var(--border2);
+    border-radius: 6px;
+    padding: 5px 10px;
+    transition: background 0.1s;
+  }
+
+  .link-btn:hover { background: var(--surface2); }
+
+  .no-comments { font-size: 13px; color: var(--muted); font-style: italic; }
+
+  /* scrollbar */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 3px; }
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="logo">
+      <div class="logo-icon">⬡</div>
+      <div class="logo-text">reviewer<span>/ai</span></div>
+    </div>
+
+    <div class="stats-strip" id="stats-strip">
+      <div class="stat-cell"><div class="stat-num blue" id="s-total">—</div><div class="stat-label">Total</div></div>
+      <div class="stat-cell"><div class="stat-num green" id="s-approved">—</div><div class="stat-label">Approved</div></div>
+      <div class="stat-cell"><div class="stat-num red" id="s-changes">—</div><div class="stat-label">Changes</div></div>
+      <div class="stat-cell"><div class="stat-num yellow" id="s-commented">—</div><div class="stat-label">Comments</div></div>
+    </div>
+
+    <div class="sidebar-section-label">Recent Reviews</div>
+    <div class="review-list" id="review-list">
+      <div class="loading-row"><div class="spinner"></div> Loading…</div>
+    </div>
+  </aside>
+
+  <!-- Main -->
+  <main class="main" id="main">
+    <div class="empty-state" id="empty-state">
+      <div class="empty-icon">⬡</div>
+      <div class="empty-title">No review selected</div>
+      <div class="empty-sub">Open a PR on GitHub to trigger the agent</div>
+    </div>
+  </main>
+
+</div>
+
+<script>
+const API = '';
+let reviews = [];
+let activeId = null;
+
+function timeAgo(iso) {
+  const d = new Date(iso);
+  const s = Math.floor((Date.now() - d) / 1000);
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.floor(s/60)}m ago`;
+  if (s < 86400) return `${Math.floor(s/3600)}h ago`;
+  return `${Math.floor(s/86400)}d ago`;
+}
+
+function verdictLabel(v, err) {
+  if (err) return 'ERROR';
+  return v || 'COMMENT';
+}
+
+function renderSidebar(data) {
+  const list = document.getElementById('review-list');
+  if (!data.length) {
+    list.innerHTML = '<div style="padding:20px;color:var(--muted);font-size:12px;text-align:center">No reviews yet.<br>Open a PR to get started.</div>';
+    return;
+  }
+  list.innerHTML = data.map(r => {
+    const vl = verdictLabel(r.verdict, r.error);
+    return `
+    <div class="review-item ${r.id === activeId ? 'active' : ''}" onclick="showDetail('${r.id}')">
+      <div class="review-item-top">
+        <span class="pr-ref">#${r.pr_number}</span>
+        <span class="verdict-badge ${vl}">${vl}</span>
+      </div>
+      <div class="review-item-title">${escHtml(r.pr_title || '(no title)')}</div>
+      <div class="review-item-time">${escHtml(r.repo)} · ${timeAgo(r.reviewed_at)}</div>
+    </div>`;
+  }).join('');
+}
+
+function renderStats(s) {
+  document.getElementById('s-total').textContent = s.total ?? '—';
+  document.getElementById('s-approved').textContent = s.approved ?? '—';
+  document.getElementById('s-changes').textContent = s.changes_requested ?? '—';
+  document.getElementById('s-commented').textContent = s.commented ?? '—';
+}
+
+function escHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function showDetail(id) {
+  activeId = id;
+  renderSidebar(reviews);
+  const r = reviews.find(x => x.id === id);
+  if (!r) return;
+
+  const main = document.getElementById('main');
+  const stats = r.stats || {};
+  const errors   = (r.comments || []).filter(c => c.severity === 'error');
+  const warnings = (r.comments || []).filter(c => c.severity === 'warning');
+  const nits     = (r.comments || []).filter(c => c.severity === 'nit');
+
+  const vl = verdictLabel(r.verdict, r.error);
+  const verdictColors = { APPROVE: 'var(--green)', REQUEST_CHANGES: 'var(--red)', COMMENT: 'var(--accent)', ERROR: 'var(--red)' };
+  const col = verdictColors[vl] || 'var(--muted)';
+
+  main.innerHTML = `
+  <div class="detail">
+    <div class="detail-header">
+      <div class="detail-meta">
+        <span class="detail-pr-num">#${r.pr_number}</span>
+        <span class="detail-repo">${escHtml(r.repo)}</span>
+        <span class="verdict-badge ${vl}" style="font-size:12px;padding:3px 10px">${vl}</span>
+        ${r.pr_url ? `<a class="link-btn" href="${escHtml(r.pr_url)}" target="_blank">↗ View PR</a>` : ''}
+        <span class="detail-author">by ${escHtml(r.pr_author)}</span>
+      </div>
+      <div class="detail-title">${escHtml(r.pr_title || '(no title)')}</div>
+    </div>
+
+    ${r.error ? `<div class="error-banner">⚠ Agent error: ${escHtml(r.error)}</div>` : ''}
+
+    ${r.summary ? `<div class="detail-summary">${escHtml(r.summary)}</div>` : ''}
+
+    <div class="counts-row">
+      <div class="count-chip"><span class="dot red"></span>${errors.length} error${errors.length !== 1 ? 's' : ''}</div>
+      <div class="count-chip"><span class="dot yellow"></span>${warnings.length} warning${warnings.length !== 1 ? 's' : ''}</div>
+      <div class="count-chip"><span class="dot blue"></span>${nits.length} nit${nits.length !== 1 ? 's' : ''}</div>
+      ${stats.files ? `<div class="count-chip" style="color:var(--muted)">${stats.files} file${stats.files !== 1 ? 's' : ''} changed</div>` : ''}
+    </div>
+
+    <div class="section-title">Inline comments</div>
+    ${renderComments(r.comments || [])}
+  </div>`;
+}
+
+function renderComments(comments) {
+  if (!comments.length) return '<div class="no-comments">No inline comments — clean PR!</div>';
+  const order = { error: 0, warning: 1, nit: 2 };
+  const sorted = [...comments].sort((a, b) => (order[a.severity] ?? 9) - (order[b.severity] ?? 9));
+  return `<div class="comment-list">${sorted.map(c => `
+    <div class="comment-card">
+      <div class="comment-header">
+        <span class="sev-pill ${c.severity}">${c.severity}</span>
+        <span class="comment-file">${escHtml(c.file)}</span>
+        <span class="comment-line">line ${c.line}</span>
+      </div>
+      <div class="comment-body">${escHtml(c.body)}</div>
+    </div>`).join('')}</div>`;
+}
+
+async function fetchData() {
+  try {
+    const [revRes, statRes] = await Promise.all([
+      fetch(`${API}/api/reviews`),
+      fetch(`${API}/api/stats`),
+    ]);
+    reviews = await revRes.json();
+    const stats = await statRes.json();
+    renderSidebar(reviews);
+    renderStats(stats);
+    if (activeId) {
+      const still = reviews.find(r => r.id === activeId);
+      if (still) showDetail(activeId);
+    }
+  } catch (e) {
+    console.error('Fetch failed', e);
+  }
+}
+
+fetchData();
+setInterval(fetchData, 5000);
+</script>
+</body>
+</html>
